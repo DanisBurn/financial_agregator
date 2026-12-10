@@ -100,10 +100,12 @@ MONGO_URI=
 
 Это основной способ быстро развернуть весь проект локально.
 
+> Подробная инструкция по развёртыванию на сервере (HTTPS, Telegram Mini App, бэкапы, обновление, решение проблем) — в [DEPLOY.md](DEPLOY.md).
+
 ### 1. Подготовить `.env`
 
 ```bash
-cd /home/user/py_project/financial_agregator
+cd financial_agregator
 cp .env.example .env
 ```
 

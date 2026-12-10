@@ -1,3 +1,20 @@
+name: kursuz
+
+# Общие настройки для сервисов, собранных из Dockerfile проекта
+x-app: &app
+  image: financial_agregator:latest
+  env_file:
+    - .env
+  init: true
+  restart: unless-stopped
+  logging: &logging
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "5"
+
+x-mongo-uri: &mongo-uri "${MONGO_URI:-mongodb://mongo:27017/?directConnection=true}"
+
 services:
   mongo:
     image: mongo:7
@@ -11,70 +28,81 @@ services:
       timeout: 5s
       retries: 10
       start_period: 10s
+    logging: *logging
 
   web:
+    <<: *app
     build:
       context: .
       dockerfile: Dockerfile
-    image: financial_agregator:latest
     container_name: kursuz-web
     command: ["/app/docker/start-web.sh"]
-    env_file:
-      - .env
     environment:
       PORT: "8000"
       SQLITE_PATH: "/data/db.sqlite3"
       DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:-127.0.0.1,localhost,testserver,web}"
       MINIAPP_URL: "${MINIAPP_URL:-http://localhost:8886/miniapp/}"
       MINIAPP_DEFAULT_LANGUAGE: "${MINIAPP_DEFAULT_LANGUAGE:-ru}"
-      MONGO_URI: "${MONGO_URI:-mongodb://mongo:27017/?directConnection=true}"
+      MONGO_URI: *mongo-uri
       WEB_CONCURRENCY: "${WEB_CONCURRENCY:-2}"
       GUNICORN_TIMEOUT: "${GUNICORN_TIMEOUT:-120}"
     ports:
-      - "${WEB_PORT:-8886}:8000"
+      # WEB_BIND=127.0.0.1 — сайт доступен только локально (за Caddy/nginx)
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8886}:8000"
     volumes:
       - django_data:/data
     depends_on:
       mongo:
         condition: service_healthy
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
 
   bot:
-    image: financial_agregator:latest
+    <<: *app
     container_name: kursuz-bot
     command: ["/app/docker/start-bot.sh"]
-    env_file:
-      - .env
     environment:
       MINIAPP_URL: "${MINIAPP_URL:-http://localhost:8886/miniapp/}"
       MINIAPP_DEFAULT_LANGUAGE: "${MINIAPP_DEFAULT_LANGUAGE:-ru}"
-      MONGO_URI: "${MONGO_URI:-mongodb://mongo:27017/?directConnection=true}"
+      MONGO_URI: *mongo-uri
     depends_on:
       mongo:
         condition: service_healthy
       web:
         condition: service_healthy
-    restart: unless-stopped
 
   updater:
-    image: financial_agregator:latest
+    <<: *app
     container_name: kursuz-updater
     command: ["/app/docker/start-updater.sh"]
-    env_file:
-      - .env
     environment:
-      MONGO_URI: "${MONGO_URI:-mongodb://mongo:27017/?directConnection=true}"
+      MONGO_URI: *mongo-uri
     depends_on:
       mongo:
         condition: service_healthy
+
+  # HTTPS reverse-proxy с автоматическим сертификатом Let's Encrypt.
+  # Запускается только с профилем:  docker compose --profile https up -d
+  caddy:
+    image: caddy:2-alpine
+    container_name: kursuz-caddy
+    profiles: ["https"]
     restart: unless-stopped
+    environment:
+      DOMAIN: "${DOMAIN:-localhost}"
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    logging: *logging
 
 volumes:
   django_data:
   mongo_data:
+  caddy_data:
+  caddy_config:

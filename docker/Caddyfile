@@ -1,0 +1,6 @@
+# Caddy автоматически получает и продлевает сертификат Let's Encrypt для $DOMAIN.
+# Требование: DNS A-запись домена указывает на сервер, порты 80 и 443 открыты.
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy web:8000
+}
